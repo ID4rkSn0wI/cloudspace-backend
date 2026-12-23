@@ -1,6 +1,6 @@
 # CloudSpace Share — download permit reservations
 
-Lab of the CloudSpace cloud storage project. Each resource represents
+Lab 1 of the CloudSpace cloud storage project. Each resource represents
 one download permit for a restricted file link. Two users may
 request the same permit concurrently, but only one can obtain an active reservation.
 Cancellation releases the permit while preserving the reservation history.
@@ -13,6 +13,9 @@ Contract: [openapi.yaml](openapi.yaml), OpenAPI 3.1.
 
 - `share` — controller, service, JDBC repository, models and errors.
 - `common` — shared cursor pagination and its tests.
+
+JdbcClient is used as required by the lab. Spring Data JPA
+may be added later for other CloudSpace entities.
 
 ## Running from a fresh clone
 

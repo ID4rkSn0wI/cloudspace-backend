@@ -1,0 +1,25 @@
+spring:
+  application:
+    name: cloudspace-backend
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/cloudspace}
+    username: ${DB_USER:cloudspace}
+    password: ${DB_PASSWORD:cloudspace-local}
+  flyway:
+    enabled: true
+  jackson:
+    default-property-inclusion: always
+    deserialization:
+      accept-float-as-int: false
+    mapper:
+      allow-coercion-of-scalars: false
+    datatype:
+      datetime:
+        write-dates-as-timestamps: false
+server:
+  port: ${PORT:8080}
+  address: ${BIND_ADDRESS:127.0.0.1}
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-exception: false
