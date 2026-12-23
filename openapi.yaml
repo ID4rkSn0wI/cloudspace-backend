@@ -1,0 +1,327 @@
+openapi: 3.1.0
+info:
+  title: CloudSpace Share — download permit reservations
+  version: 2.0.0
+  description: |
+    Educational API for the Share module. Each resource is one available permit to download
+    a file via a link. An active reservation holds the permit for one user.
+    Cancellation makes the permit available again. Actual file delivery, permit expiration
+    and authentication are outside this lab. Use demonstration data.
+servers:
+  - url: http://localhost:8080
+paths:
+  /api/v1/download-reservations:
+    post:
+      operationId: createDownloadReservation
+      summary: Reserve a download permit
+      description: |
+        Only one ACTIVE reservation is allowed per permit. Idempotency-Key is required.
+        Repeating a successful request with the same key and data returns 200,
+        the same reservation in its current state and Location, even after cancellation. A new key
+        creates a new reservation if the permit is available. Reusing a key with different data returns 409.
+        Failed requests that create no reservation do not consume the key.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 018d97f7-26a6-7a17-b1f9-11d3d9d3c100
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDownloadReservation'
+            example:
+              permitId: 1
+              userEmail: alice@example.com
+      responses:
+        '201':
+          description: Active reservation created
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+                format: uri-reference
+              example: /api/v1/download-reservations/1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DownloadReservation'
+        '200':
+          description: Replay with the same key and data
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+                format: uri-reference
+              example: /api/v1/download-reservations/1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DownloadReservation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/PermitNotFound'
+        '409':
+          $ref: '#/components/responses/CreateConflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      operationId: listDownloadReservations
+      summary: List a page of reservations
+      description: |
+        Sorted by ID in ascending order. afterId is an exclusive lower bound,
+        starting at 0. For the next page, pass nextAfterId with
+        the same filters and size. hasNext=false and nextAfterId=null indicate the end.
+        Pagination is not a database snapshot; statuses may change between requests.
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ReservationStatus'
+        - name: permitId
+          in: query
+          description: Filter by permit; an empty page is returned if there are no matches
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: afterId
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Page of reservations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DownloadReservationPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/download-reservations/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ReservationId'
+    get:
+      operationId: getDownloadReservation
+      summary: Read a reservation by ID, including cancelled reservations
+      responses:
+        '200':
+          description: Current reservation state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DownloadReservation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/ReservationNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/download-reservations/{id}/cancellations:
+    parameters:
+      - $ref: '#/components/parameters/ReservationId'
+    post:
+      operationId: cancelDownloadReservation
+      summary: Cancel a reservation and release the permit
+      description: Repeated cancellation returns 409. Cancelled reservations remain in history.
+      responses:
+        '200':
+          description: Reservation cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DownloadReservation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/ReservationNotFound'
+        '409':
+          $ref: '#/components/responses/AlreadyCancelled'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  parameters:
+    ReservationId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+  schemas:
+    ReservationStatus:
+      type: string
+      enum: [ACTIVE, CANCELLED]
+    CreateDownloadReservation:
+      type: object
+      required: [permitId, userEmail]
+      properties:
+        permitId:
+          type: integer
+          format: int64
+          minimum: 1
+        userEmail:
+          type: string
+          format: email
+          minLength: 1
+          maxLength: 254
+    DownloadReservation:
+      type: object
+      required: [id, permitId, userEmail, status, createdAt, cancelledAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        permitId:
+          type: integer
+          format: int64
+          minimum: 1
+        userEmail:
+          type: string
+          format: email
+          maxLength: 254
+        status:
+          $ref: '#/components/schemas/ReservationStatus'
+        createdAt:
+          type: string
+          format: date-time
+        cancelledAt:
+          type: [string, 'null']
+          format: date-time
+    DownloadReservationPage:
+      type: object
+      required: [items, size, hasNext, nextAfterId]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DownloadReservation'
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        hasNext:
+          type: boolean
+        nextAfterId:
+          type: [integer, 'null']
+          format: int64
+          minimum: 1
+    Problem:
+      type: object
+      required: [type, title, status, detail, instance]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+  responses:
+    BadRequest:
+      description: Invalid data or parameters, or missing idempotency key
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:cloudspace:problem:invalid-request
+            title: Invalid request
+            status: 400
+            detail: Request parameters or body are invalid.
+            instance: /api/v1/download-reservations
+    PermitNotFound:
+      description: Download permit does not exist (permit-not-found)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:cloudspace:problem:permit-not-found
+            title: Download permit not found
+            status: 404
+            detail: The requested download permit does not exist.
+            instance: /api/v1/download-reservations
+    ReservationNotFound:
+      description: Reservation does not exist (reservation-not-found)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:cloudspace:problem:reservation-not-found
+            title: Download reservation not found
+            status: 404
+            detail: The requested download reservation does not exist.
+            instance: /api/v1/download-reservations/99
+    CreateConflict:
+      description: Permit is already reserved or the key was reused with different data
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            permitBusy:
+              value:
+                type: urn:cloudspace:problem:permit-busy
+                title: Download permit is busy
+                status: 409
+                detail: The download permit already has an active reservation.
+                instance: /api/v1/download-reservations
+            keyReused:
+              value:
+                type: urn:cloudspace:problem:idempotency-conflict
+                title: Idempotency key conflict
+                status: 409
+                detail: This key was already used with different request data.
+                instance: /api/v1/download-reservations
+    AlreadyCancelled:
+      description: Reservation already cancelled
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:cloudspace:problem:already-cancelled
+            title: Download reservation already cancelled
+            status: 409
+            detail: The download reservation has already been cancelled.
+            instance: /api/v1/download-reservations/1/cancellations
+    InternalError:
+      description: Internal error without technical details
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:cloudspace:problem:internal-error
+            title: Internal server error
+            status: 500
+            detail: An unexpected error occurred.
+            instance: /api/v1/download-reservations
